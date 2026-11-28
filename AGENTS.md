@@ -4,7 +4,7 @@
 
 `opencode-crlf-write` is a server-side OpenCode V2 plugin for Windows. It makes the built-in `write` tool create **new** files with CRLF (`\r\n`) line endings instead of LF for these extensions:
 
-`.cmd`, `.bat`, `.ps1`, `.cs`, `.sql`, `.md`
+`.cmd`, `.bat`, `.ps1`, `.cs`, `.sql`, `.md`, `.json`, `.jsonc`
 
 The extension list is hardcoded and the plugin has no options. Existing files are not rewritten.
 
