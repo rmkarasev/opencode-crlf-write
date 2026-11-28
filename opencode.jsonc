@@ -1,0 +1,15 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "references": {
+    "opencode-source": {
+      "repository": "anomalyco/opencode",
+      "branch": "dev",
+      "description": "Official opencode source, docs, schema, and configuration examples"
+    }
+  },
+  "permissions": [
+    { "action": "external_directory", "resource": "$HOME/.local/share/opencode/repos/github.com/anomalyco/*", "effect": "allow" },
+    { "action": "read", "resource": "$HOME/.local/share/opencode/repos/github.com/anomalyco/*", "effect": "allow" },
+    { "action": "edit", "resource": "$HOME/.local/share/opencode/repos/github.com/anomalyco/*", "effect": "ask" }
+  ]
+}
