@@ -8,8 +8,8 @@
     }
   },
   "permissions": [
-    { "action": "external_directory", "resource": "$HOME/.local/share/opencode/repos/github.com/anomalyco/*", "effect": "allow" },
-    { "action": "read", "resource": "$HOME/.local/share/opencode/repos/github.com/anomalyco/*", "effect": "allow" },
-    { "action": "edit", "resource": "$HOME/.local/share/opencode/repos/github.com/anomalyco/*", "effect": "ask" }
+    { "action": "external_directory", "resource": "~/.local/share/opencode/repos/github.com/anomalyco/*", "effect": "allow" },
+    { "action": "read", "resource": "~/.local/share/opencode/repos/github.com/anomalyco/*", "effect": "allow" },
+    { "action": "edit", "resource": "~/.local/share/opencode/repos/github.com/anomalyco/*", "effect": "ask" }
   ]
 }
