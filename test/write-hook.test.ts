@@ -51,6 +51,18 @@ describe("writeHook", () => {
     })
   }
 
+  it("converts .config content", () => {
+    const input = { path: "App.config", content: "one\ntwo" }
+    writeHook(makeEvent("write", input))
+    assert.equal(input.content, "one\r\ntwo")
+  })
+
+  it("converts .csv content including LF inside quoted fields", () => {
+    const input = { path: "data.csv", content: 'id,text\n1,"line one\nline two"\n' }
+    writeHook(makeEvent("write", input))
+    assert.equal(input.content, 'id,text\r\n1,"line one\r\nline two"\r\n')
+  })
+
   it("leaves NUL-containing content untouched", () => {
     const content = "one\ntwo\0three\nfour"
     const input = { path: "binary.md", content }

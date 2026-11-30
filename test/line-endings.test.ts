@@ -47,6 +47,27 @@ describe("toCrlf", () => {
 })
 
 describe("isSupportedFile", () => {
+  it("defines exactly the supported extensions", () => {
+    assert.deepEqual([...SUPPORTED_EXTENSIONS].sort(), [
+      ".bat",
+      ".cmd",
+      ".config",
+      ".cs",
+      ".csproj",
+      ".csv",
+      ".json",
+      ".jsonc",
+      ".md",
+      ".props",
+      ".ps1",
+      ".sln",
+      ".slnx",
+      ".sql",
+      ".targets",
+    ])
+    assert.equal(new Set(SUPPORTED_EXTENSIONS).size, SUPPORTED_EXTENSIONS.length)
+  })
+
   for (const extension of SUPPORTED_EXTENSIONS) {
     it(`supports ${extension}`, () => {
       assert.equal(isSupportedFile(`file${extension}`), true)
@@ -54,7 +75,23 @@ describe("isSupportedFile", () => {
   }
 
   it("matches extensions case-insensitively", () => {
-    const files = ["FILE.MD", "script.Cmd", "data.JSON", "config.Jsonc", "query.SQL", "Program.CS", "setup.PS1", "run.BAT"]
+    const files = [
+      "FILE.MD",
+      "script.Cmd",
+      "data.JSON",
+      "config.Jsonc",
+      "query.SQL",
+      "Program.CS",
+      "setup.PS1",
+      "run.BAT",
+      "App.CSPROJ",
+      "Solution.SLN",
+      "Solution.SLNX",
+      "Directory.Build.PROPS",
+      "build.TARGETS",
+      "App.CONFIG",
+      "data.CSV",
+    ]
     for (const file of files) {
       assert.equal(isSupportedFile(file), true, file)
     }
@@ -63,10 +100,28 @@ describe("isSupportedFile", () => {
   it("matches nested paths with multiple dots", () => {
     assert.equal(isSupportedFile("dir/foo.test.sql"), true)
     assert.equal(isSupportedFile("C:\\work\\src\\App.Config.json"), true)
+    assert.equal(isSupportedFile("C:\\work\\src\\App.Config"), true)
+    assert.equal(isSupportedFile("C:\\work\\data\\export.csv"), true)
   })
 
   it("rejects unlisted extensions", () => {
     const files = ["notes.txt", "page.mdx", "script.cmd.bak", "data.json5"]
+    for (const file of files) {
+      assert.equal(isSupportedFile(file), false, file)
+    }
+  })
+
+  it("does not treat longer extensions as their prefixes", () => {
+    const files = [
+      "file.csprojx",
+      "file.csproj.bak",
+      "file.slnxx",
+      "file.slnx.bak",
+      "file.props.bak",
+      "file.targets.bak",
+      "file.config.bak",
+      "file.csv.bak",
+    ]
     for (const file of files) {
       assert.equal(isSupportedFile(file), false, file)
     }

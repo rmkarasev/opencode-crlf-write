@@ -1,6 +1,18 @@
 import path from "node:path"
 
-export const SUPPORTED_EXTENSIONS = [".cmd", ".bat", ".ps1", ".cs", ".sql", ".md", ".json", ".jsonc"] as const
+export const SUPPORTED_EXTENSIONS = [
+  // Windows scripts
+  ".cmd", ".bat", ".ps1",
+
+  // C# / .NET
+  ".cs", ".csproj", ".sln", ".slnx", ".props", ".targets",
+
+  // SQL
+  ".sql",
+
+  // Docs / config / data
+  ".md", ".json", ".jsonc", ".config", ".csv",
+] as const
 
 const SUPPORTED = new Set<string>(SUPPORTED_EXTENSIONS)
 

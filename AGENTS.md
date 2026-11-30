@@ -2,9 +2,7 @@
 
 ## Project
 
-`opencode-crlf-write` is a server-side OpenCode V2 plugin. It makes the built-in `write` tool use CRLF (`\r\n`) line endings instead of LF for file write, new or existing files, for these extensions:
-
-`.cmd`, `.bat`, `.ps1`, `.cs`, `.sql`, `.md`, `.json`, `.jsonc`
+`opencode-crlf-write` is a server-side OpenCode V2 plugin. It makes the built-in `write` tool use CRLF (`\r\n`) line endings instead of LF for file write, new or existing files, for the extensions hardcoded in `src/line-endings.ts`, such as `.cmd`, `.bat`, `.ps1`, `.cs`, `.sql`, `.md`, `.json`, and `.jsonc`.
 
 
 
