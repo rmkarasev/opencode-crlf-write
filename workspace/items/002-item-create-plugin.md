@@ -1,6 +1,6 @@
 # User Story
 
-As a Windows OpenCode user, I want the built-in `write` tool to create new files with CRLF (`\r\n`) line endings for selected file types, so generated `.cmd`, `.bat`, `.ps1`, `.cs`, `.sql`, `.md`, `.json`, and `.jsonc` files match Windows tooling instead of being written with LF only.
+As a Windows OpenCode user, I want the built-in `write` tool to write CRLF (`\r\n`) line endings for selected file types on every full-file write, so generated or fully replaced `.cmd`, `.bat`, `.ps1`, `.cs`, `.sql`, `.md`, `.json`, and `.jsonc` files match Windows tooling instead of being written with LF only.
 
 # Task
 
@@ -8,23 +8,23 @@ Implement the `opencode-crlf-write` OpenCode V2 plugin in this repository, with 
 
 ## Decisions
 
-- Windows only: on other platforms the plugin registers nothing and changes nothing.
-- Only the built-in `write` tool.
-- Only new files: if the target path already exists, leave the content untouched.
-- Never modify existing files or whole-file line endings on overwrite. The `edit` and `patch` tools already preserve a file's existing endings and need no changes.
+- Only the built-in `write` tool. The `edit` and `patch` tools are not hooked and keep their existing behavior.
+- Every full `write` of a supported file gets CRLF, whether the target file is new or already exists. `write` replaces the whole file, so applying CRLF on overwrite is intentional.
+- `input.path` is used only for extension matching. The plugin does not resolve target paths and does not inspect the filesystem.
 - Extensions are hardcoded, case-insensitive: `.cmd`, `.bat`, `.ps1`, `.cs`, `.sql`, `.md`, `.json`, `.jsonc`.
 - No plugin options. Configuration stays a plain directory path in the user's global `opencode.json(c)`.
+- No `process.platform` gate: the plugin is installed only on Windows, so the hook is registered unconditionally.
 - Test runner: Node's built-in `node:test`; no Vitest/Jest/Bun.
 
 ## Testability-first design
 
 Keep the plugin entry thin and put logic where it can be tested without the OpenCode runtime:
 
-- `src/line-endings.ts` — pure functions only: extension matching, CRLF conversion, path resolution.
-- `src/write-hook.ts` — `createWriteHook(deps)` with injected `exists`, `baseDirectory`, and optional `home`. No `node:fs` import and no plugin runtime import, so unit tests are deterministic.
-- `src/index.ts` — `Plugin.define`, the Windows gate, and wiring of real dependencies (`existsSync`, session directory lookup). Export `register(ctx)` separately so the smoke test can exercise registration without touching `process.platform` when not needed.
+- `src/line-endings.ts` — pure functions only: extension matching and CRLF conversion.
+- `src/write-hook.ts` — `writeHook(event)`, a plain synchronous function. It has no dependencies, no `node:fs` import, and no plugin runtime import, so unit tests call it directly.
+- `src/index.ts` — `Plugin.define` and `ctx.tool.hook("execute.before", writeHook)`. Export `register(ctx)` separately so the smoke test can exercise registration without the plugin runtime.
 
-Do not use module mocking. Dependency injection keeps tests simple and avoids Node's experimental `mock.module`.
+Do not use module mocking. No dependency injection is needed because the hook has no I/O.
 
 ## Package layout
 
@@ -75,19 +75,17 @@ Notes:
 
 ## Behavior
 
-Hook: `ctx.tool.hook("execute.before", ...)` from `setup`. The event exposes `tool`, `sessionID`, and a mutable `input`.
+Hook: `ctx.tool.hook("execute.before", ...)` from `setup`. The event exposes `tool`, `sessionID`, and a mutable `input`; the plugin uses `tool` and `input`.
 
 For each event:
 
 1. Ignore anything except `tool === "write"`.
 2. Require `input.path` and `input.content` to be strings; otherwise ignore.
 3. Ignore files whose lowercased `path.extname` is not in the hardcoded set.
-4. Resolve the target path:
-   - expand a leading `~` to the user's home directory;
-   - if still relative, resolve against the session directory (`ctx.session.get({ sessionID })`), falling back to `ctx.location.directory`.
-5. If the target exists, return without changes.
-6. If the content contains a NUL byte, treat it as binary and return without changes.
-7. Convert `/\r?\n/g` to `\r\n` and assign the result back to `input.content`.
+4. If the content contains a NUL byte, treat it as binary and return without changes.
+5. Convert `/\r?\n/g` to `\r\n` and assign the result back to `input.content`.
+
+The plugin does not resolve the target path and does not check whether the file exists. The `write` tool resolves the path and performs the write; the plugin only changes the content that the tool receives. A full write to an existing file is treated as new content and gets CRLF, because `write` replaces the whole file.
 
 Properties of the conversion:
 
@@ -101,7 +99,6 @@ Properties of the conversion:
 `src/line-endings.ts`:
 
 ```ts
-import { homedir } from "node:os"
 import path from "node:path"
 
 export const SUPPORTED_EXTENSIONS = [".cmd", ".bat", ".ps1", ".cs", ".sql", ".md", ".json", ".jsonc"] as const
@@ -114,30 +111,17 @@ export function isSupportedFile(file: string): boolean {
 export function toCrlf(content: string): string {
   return content.replace(/\r?\n/g, "\r\n")
 }
-
-export function resolveTargetPath(file: string, baseDirectory: string, home = homedir()): string {
-  if (file === "~") return home
-  const homeRelative = file.startsWith("~/") || (path.sep === "\\" && file.startsWith("~\\"))
-  if (homeRelative) return path.resolve(home, file.slice(2))
-  return path.resolve(baseDirectory, file)
-}
 ```
 
 `src/write-hook.ts`:
 
 ```ts
-import { isSupportedFile, resolveTargetPath, toCrlf } from "./line-endings.ts"
+import { isSupportedFile, toCrlf } from "./line-endings.ts"
 
 export interface WriteHookEvent {
   readonly tool: string
   readonly sessionID: string
   readonly input: unknown
-}
-
-export interface WriteHookDeps {
-  readonly exists: (file: string) => boolean
-  readonly baseDirectory: (sessionID: string) => Promise<string>
-  readonly home?: string
 }
 
 function isWriteInput(input: unknown): input is { path: string; content: string } {
@@ -146,49 +130,32 @@ function isWriteInput(input: unknown): input is { path: string; content: string 
   return typeof value.path === "string" && typeof value.content === "string"
 }
 
-export function createWriteHook(deps: WriteHookDeps) {
-  return async (event: WriteHookEvent): Promise<void> => {
-    if (event.tool !== "write") return
-    if (!isWriteInput(event.input)) return
-    if (!isSupportedFile(event.input.path)) return
+export function writeHook(event: WriteHookEvent): void {
+  if (event.tool !== "write") return
+  if (!isWriteInput(event.input)) return
+  if (!isSupportedFile(event.input.path)) return
+  if (event.input.content.includes("\0")) return
 
-    const base = await deps.baseDirectory(event.sessionID)
-    const target = resolveTargetPath(event.input.path, base, deps.home)
-    if (deps.exists(target)) return
-    if (event.input.content.includes("\0")) return
-
-    event.input.content = toCrlf(event.input.content)
-  }
+  event.input.content = toCrlf(event.input.content)
 }
 ```
 
 `src/index.ts`:
 
 ```ts
-import { existsSync } from "node:fs"
 import { Plugin } from "@opencode/plugin"
 import type { Context } from "@opencode/plugin/promise/plugin"
-import { createWriteHook } from "./write-hook.ts"
+import { writeHook } from "./write-hook.ts"
 
 export const id = "crlf-write"
 
-export async function register(ctx: Pick<Context, "location" | "session" | "tool">): Promise<void> {
-  await ctx.tool.hook(
-    "execute.before",
-    createWriteHook({
-      exists: existsSync,
-      baseDirectory: async (sessionID) => {
-        const session = await ctx.session.get({ sessionID })
-        return session.directory ?? ctx.location.directory
-      },
-    }),
-  )
+export async function register(ctx: Pick<Context, "tool">): Promise<void> {
+  await ctx.tool.hook("execute.before", writeHook)
 }
 
 export default Plugin.define({
   id,
   async setup(ctx) {
-    if (process.platform !== "win32") return
     await register(ctx)
   },
 })
@@ -220,50 +187,35 @@ export default Plugin.define({
 - file without extension;
 - trailing dot.
 
-`resolveTargetPath`:
+### `test/write-hook.test.ts` (hook logic)
 
-- relative path resolved against the injected base directory;
-- absolute path returned as-is;
-- `~` resolves to the injected home;
-- `~/file` resolves under home;
-- `~\file` on Windows resolves under home (skip on other platforms);
-- home expansion is not triggered by `~user` or a name that merely starts with `~` but is not a home path.
-
-### `test/write-hook.test.ts` (hook logic with fake deps)
-
-- non-`write` tool ignored; `baseDirectory`, `exists`, and content mutation are not reached;
+- non-`write` tool ignored; content is not mutated;
 - `null`, `undefined`, non-object, and partial inputs ignored without throwing;
 - `path` or `content` of a non-string type ignored;
-- unsupported extension ignored; `exists` is not called;
-- new file with each supported extension gets CRLF (table test);
-- existing file left untouched (`exists` returns `true`);
+- unsupported extension ignored;
+- every supported extension gets CRLF (table test);
 - NUL-containing content left untouched;
 - already-CRLF content unchanged;
 - mixed content normalized;
 - uppercase extension handled;
-- `baseDirectory` receives `event.sessionID`;
-- relative path checked against the resolved path passed to `exists`;
-- `~` path resolved with the injected `home`;
 - empty content stays empty;
-- mutation happens in place on `event.input.content`;
-- a rejected `baseDirectory` promise propagates (no silent swallow).
+- mutation happens in place on `event.input.content`.
 
 ### `test/plugin.test.ts` (smoke / integration in-process)
 
 - `package.json` has `exports["."] === "./src/index.ts"` and that file exists;
 - default export has `id === "crlf-write"` and a `setup` function;
-- with `process.platform` temporarily set to `win32`, `setup(fakeCtx)` registers exactly one `execute.before` hook;
-- invoking the registered hook for a new `.md` file in a temporary directory converts the content to CRLF;
-- invoking the hook for an existing LF file in the temporary directory leaves it unchanged;
-- with `process.platform` set to `linux`, `setup(fakeCtx)` registers no hook;
-- restore `process.platform` in `finally` in every test that changes it.
+- `setup(fakeCtx)` registers exactly one `execute.before` hook;
+- invoking the registered hook for a new `.md` file converts the content to CRLF;
+- invoking the registered hook for a path whose LF file already exists in a temporary directory still converts the content;
+- invoking the hook for an unlisted extension leaves the content unchanged.
 
-The fake context only needs `location.directory`, `session.get`, and `tool.hook`; cast it to the `register` parameter type in the test.
+The fake context only needs `tool.hook`; cast it to the `register` parameter type in the test.
 
 ### Coverage
 
 - Target 100% lines/functions for `src/line-endings.ts` and `src/write-hook.ts`.
-- Smoke tests cover both branches of the platform gate and the registration path in `src/index.ts`.
+- Smoke tests cover the registration path in `src/index.ts`.
 - `npm run test:coverage` enforces at least 80% lines, 80% functions, and 70% branches for `src/**`.
 - Do not count test files in coverage (`--test-coverage-include=src/**`).
 
@@ -284,16 +236,17 @@ A true end-to-end smoke (OpenCode loads the plugin, the model calls `write`, byt
    [BitConverter]::ToString([IO.File]::ReadAllBytes("D:\tmp\sample.cmd"))
    ```
    Expect `0D 0A` line endings and no lone `0A`.
-3. Create an LF-only file manually, ask OpenCode to overwrite it with `write`, and confirm the bytes still contain `0A` without `0D`.
+3. Create an LF-only file manually, ask OpenCode to overwrite it with `write`, and confirm the bytes now contain `0D 0A` and no lone `0A`. Every full `write` gets CRLF, including an overwrite.
 4. Repeat for `.md`, `.cs`, `.sql`, `.json`, and `.jsonc`.
-5. Confirm a subsequent `edit` preserves CRLF.
+5. Confirm a subsequent `edit` preserves CRLF; the plugin does not handle `edit`.
 6. Confirm a non-listed extension (for example `.txt`) is written with LF.
+7. Optionally, change the session working directory with `cd`, write a relative path, and confirm the file still gets CRLF. The plugin does not resolve paths.
 
 ## Acceptance criteria
 
-- New `.cmd`, `.bat`, `.ps1`, `.cs`, `.sql`, `.md`, `.json`, and `.jsonc` files written on Windows use CRLF.
-- Overwriting an existing file does not change its line endings.
+- Every full `write` of `.cmd`, `.bat`, `.ps1`, `.cs`, `.sql`, `.md`, `.json`, and `.jsonc` uses CRLF, whether the file is new or already exists.
+- `edit` and `patch` behavior is not changed by the plugin.
 - Files with unlisted extensions and files with NUL bytes are untouched.
-- The plugin does nothing on non-Windows platforms.
+- The plugin does not call the filesystem or session APIs and registers no `process.platform` gate.
 - `npm test`, `npm run test:coverage`, and `npm run typecheck` pass.
 - `opencode.jsonc` contains no self-reference to the plugin.
