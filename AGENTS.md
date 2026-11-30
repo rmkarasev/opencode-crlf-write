@@ -2,11 +2,13 @@
 
 ## Project
 
-`opencode-crlf-write` is a server-side OpenCode V2 plugin for Windows. It makes the built-in `write` tool create **new** files with CRLF (`\r\n`) line endings instead of LF for these extensions:
+`opencode-crlf-write` is a server-side OpenCode V2 plugin. It makes the built-in `write` tool use CRLF (`\r\n`) line endings instead of LF for file write, new or existing files, for these extensions:
 
 `.cmd`, `.bat`, `.ps1`, `.cs`, `.sql`, `.md`, `.json`, `.jsonc`
 
-The extension list is hardcoded and the plugin has no options. Existing files are not rewritten.
+
+
+The plugin is installed only on Windows where the users prefer CRLF line endings.
 
 ## Loading
 
@@ -22,3 +24,14 @@ The plugin is connected by an absolute directory path from the user's global `op
 
 - Use the built-in `opencode` skill for OpenCode V2 plugin, hook, and config questions; the official docs are the source of truth.
 - Use the `opencode-source` reference (`anomalyco/opencode`, branch `dev`) for implementation details when the docs are not enough.
+- Node 24 or newer runs the TypeScript sources and tests directly; there is no build step.
+- Keep `src/line-endings.ts` pure and `src/write-hook.ts` free of `node:fs` and plugin runtime imports. `writeHook(event)` has no I/O or dependencies, so tests call it directly.
+
+Run from the repository root:
+
+```
+npm install
+npm run typecheck
+npm test
+npm run test:coverage
+```
